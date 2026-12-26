@@ -1,5 +1,36 @@
 from github import Github
 from urllib.parse import urlparse
+from pathlib import PurePosixPath
+
+
+ALLOWED_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx",
+    ".java", ".cpp", ".c", ".h",
+    ".html", ".css", ".json",
+    ".md", ".txt", ".yml", ".yaml",
+    ".sql", ".xml", ".toml"
+}
+
+IGNORED_DIRECTORIES = {
+    ".git",
+    "node_modules",
+    "venv",
+    ".venv",
+    "__pycache__",
+    "dist",
+    "build",
+    "coverage"
+}
+
+IGNORED_FILES = {
+    ".env",
+    ".env.local",
+    ".env.production",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml"
+}
+
 
 def parse_url(repo_url):
 
@@ -52,16 +83,20 @@ def get_repo_tree(owner, repo_name):
 
     return tree
 
+MAX_FILE_SIZE = 500 * 1024
+
 def get_repo_files(owner, repo_name):
     tree = get_repo_tree(owner, repo_name)
     files = []
     for item in tree.tree:
         if item.type == "blob":
-            files.append({
-                "path": item.path,
-                "sha": item.sha,
-                "size": item.size
-            })
+            if should_include_file(item.path):
+                if item.size is not None and item.size <= MAX_FILE_SIZE:
+                    files.append({
+                        "path": item.path,
+                        "sha": item.sha,
+                        "size": item.size
+                    })
     return files
 
 def get_repo_content(owner, repo_name, file_path):
@@ -81,3 +116,22 @@ def get_repo_content(owner, repo_name, file_path):
         raise ValueError("This file is not valid UTF-8 text")
 
     return content
+
+
+def should_include_file(file_path):
+
+    path = PurePosixPath(file_path)
+
+    if any(part in IGNORED_DIRECTORIES for part in path.parts):
+        return False
+    
+    if path.name in IGNORED_FILES:
+        return False
+
+    if any(part.startswith(".") for part in path.parts):
+        return False
+
+    if path.suffix.lower() not in ALLOWED_EXTENSIONS:
+        return False
+
+    return True
