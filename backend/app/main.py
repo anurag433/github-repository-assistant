@@ -2,8 +2,11 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from app.github.repository_loader import load_repository
+from app.rag.chunking import chunk_repository
+from app.rag.embeddings import generate_embeddings
+from app.rag.vector_store import store_chunks
 
-app = FastAPI()
+app = FastAPI(title="GitHub Repository Assistant")
 
 class RepositoryRequest(BaseModel):
     repo_url: str
@@ -36,3 +39,57 @@ def analyze_repository(request: RepositoryRequest):
         "total_files": result["total_files"],
         "files": files
     }
+
+@app.post("/chunk-repository")
+def chunk_repo(request: RepositoryRequest):
+    result = chunk_repository(
+        repo_url=request.repo_url,
+        chunk_size=1000,
+        overlap=150
+    )
+
+    return {
+        "repository": result["repository"],
+        "description": result["description"],
+        "default_branch": result["default_branch"],
+        "commit_sha": result["commit_sha"],
+        "total_files": result["total_files"],
+        "total_chunks": result["total_chunks"],
+        "chunks": result["chunks"][:3]
+    }
+
+@app.post("/index-repository")
+def index_repository(request: RepositoryRequest):
+
+    result = chunk_repository(
+        repo_url=request.repo_url,
+        chunk_size=1000,
+        overlap=150
+    )
+    chunks = result["chunks"]
+
+    if not chunks:
+        return {"message": "No code chunks found."}
+    texts = [
+        chunk["content"]
+        for chunk in chunks
+    ]
+
+    embeddings = generate_embeddings(texts)
+
+    storage_result = store_chunks(
+        chunks=chunks,
+        embeddings=embeddings,
+        repository=result["repository"],
+        commit_sha=result["commit_sha"]
+    )
+
+    return {
+        "message": "Repository indexed successfully!",
+        "repository": result["repository"],
+        "total_files": result["total_files"],
+        "total_chunks": result["total_chunks"],
+        "total_vectors": storage_result["total_vectors"],
+        "namespace": storage_result["namespace"]
+    }
+
