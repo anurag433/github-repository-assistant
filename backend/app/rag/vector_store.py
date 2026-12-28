@@ -102,3 +102,28 @@ def store_chunks(chunks, embeddings, repository, commit_sha):
         "namespace": namespace,
         "total_vectors": len(vectors)
     }
+
+def search_chunks(query_embedding, namespace, top_k=5):
+
+    index = get_pinecone_index()
+    results = index.query(
+        vector=query_embedding,
+        top_k=top_k,
+        namespace=namespace,
+        include_metadata=True
+    )
+
+    matched_chunks = []
+
+    for match in results["matches"]:
+
+        matched_chunks.append({
+            "id": match["id"],
+            "score": match["score"],
+            "repository": match["metadata"]["repository"],
+            "file_path": match["metadata"]["file_path"],
+            "chunk_index": match["metadata"]["chunk_index"],
+            "content": match["metadata"]["content"]
+        })
+
+    return matched_chunks

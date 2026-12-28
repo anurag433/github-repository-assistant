@@ -3,13 +3,26 @@ from pydantic import BaseModel
 
 from app.github.repository_loader import load_repository
 from app.rag.chunking import chunk_repository
-from app.rag.embeddings import generate_embeddings
-from app.rag.vector_store import store_chunks
+from app.rag.embeddings import generate_embeddings, generate_embedding
+from app.rag.vector_store import store_chunks, search_chunks
+from app.rag.prompt import build_prompt
+from app.rag.llm import generate_response
 
 app = FastAPI(title="GitHub Repository Assistant")
 
 class RepositoryRequest(BaseModel):
     repo_url: str
+
+class SearchRequest(BaseModel):
+    repository: str
+    commit_sha: str
+    question: str
+    top_k: int = 5
+class AskRequest(BaseModel):
+    repository: str
+    commit_sha: str
+    question: str
+    top_k: int = 5
 
 @app.get("/")
 def home():
@@ -93,3 +106,58 @@ def index_repository(request: RepositoryRequest):
         "namespace": storage_result["namespace"]
     }
 
+
+@app.post("/search-repository")
+def search_repository(request: SearchRequest):
+
+    query_embedding = generate_embedding(request.question)
+    namespace = (
+        f"{request.repository.replace('/', '-')}-"
+        f"{request.commit_sha[:12]}"
+    )
+    results = search_chunks(
+        query_embedding=query_embedding,
+        namespace=namespace,
+        top_k=request.top_k
+    )
+    return {
+        "question": request.question,
+        "repository": request.repository,
+        "total_results": len(results),
+        "results": results
+    }
+
+@app.post("/ask-repository")
+def ask_repository(request: AskRequest):
+
+    query_embedding = generate_embedding(request.question)
+    namespace = (
+        f"{request.repository.replace('/', '-')}-"
+        f"{request.commit_sha[:12]}"
+    )
+    retrieved_chunks = search_chunks(
+        query_embedding=query_embedding,
+        namespace=namespace,
+        top_k=request.top_k
+    )
+
+    prompt = build_prompt(
+        question=request.question,
+        retrieved_chunks=retrieved_chunks
+    )
+
+    answer = generate_response(prompt)
+    sources = []
+
+    for chunk in retrieved_chunks:
+        sources.append({
+            "file_path": chunk["file_path"],
+            "chunk_index": chunk["chunk_index"],
+            "score": chunk["score"]
+        })
+    return {
+        "question": request.question,
+        "repository": request.repository,
+        "answer": answer,
+        "sources": sources
+    }
