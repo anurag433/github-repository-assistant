@@ -140,6 +140,16 @@ def ask_repository(request: AskRequest):
         namespace=namespace,
         top_k=request.top_k
     )
+    if not retrieved_chunks:
+        return {
+            "question": request.question,
+            "repository": request.repository,
+            "answer": (
+                "I could not find relevant information "
+                "in the indexed repository."
+            ),
+            "sources": []
+        }
 
     prompt = build_prompt(
         question=request.question,
