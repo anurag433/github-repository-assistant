@@ -53,3 +53,17 @@ def check_evidence(state):
             "Detailed relevance validation is still required."
         )
     }
+
+def route_after_evidence(state):
+    if state["has_evidence"]:
+        return "generate_answer"
+    return "fallback"
+
+def fallback_response(state):
+    return {
+        "answer": (
+            "I could not find sufficient usable evidence "
+            "in the indexed repository to answer this question."
+        ),
+        "sources": []
+    }
