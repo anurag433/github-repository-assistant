@@ -192,3 +192,14 @@ def get_repo_content(owner, repo_name, file_path):
 
     return content
 
+def get_repository_details(repo_url):
+    owner, repo_name = parse_url(repo_url)
+
+    github = Github()
+    repo = github.get_repo(f"{owner}/{repo_name}")
+
+    branch = repo.get_branch(repo.default_branch)
+    return {
+        "repository": repo.full_name,
+        "commit_sha": branch.commit.sha
+    }

@@ -1,5 +1,7 @@
 from app.rag.embeddings import generate_embedding
 from app.rag.vector_store import search_chunks
+from app.rag.prompt import build_prompt
+from app.rag.llm import generate_response
 
 def retrieve_code(state):
 
@@ -65,5 +67,62 @@ def fallback_response(state):
             "I could not find sufficient usable evidence "
             "in the indexed repository to answer this question."
         ),
-        "sources": []
+        "sources": [],
+        "answer_valid": False
+    }
+
+
+def generate_answer(state):
+
+    question = state["question"]
+    retrieved_chunks = state["retrieved_chunks"]
+
+    prompt = build_prompt(
+        question=question,
+        retrieved_chunks=retrieved_chunks
+    )
+    answer = generate_response(prompt)
+    sources = []
+
+    for chunk in retrieved_chunks:
+        sources.append({
+            "file_path": chunk["file_path"],
+            "chunk_index": chunk["chunk_index"],
+            "score": chunk["score"]
+        })
+    return {
+        "answer": answer,
+        "sources": sources
+    }
+
+def validate_answer(state):
+    answer = state["answer"]
+    sources = state["sources"]
+
+    if not answer or not answer.strip():
+        return {
+            "answer_valid": False,
+            "answer": "I could not generate a reliable answer.",
+            "sources": []
+        }
+    if not sources:
+        return {
+            "answer_valid": False,
+            "answer": (
+                "I could not verify the answer using "
+                "the retrieved repository sources."
+            ),
+            "sources": []
+        }
+    return {
+        "answer_valid": True
+    }
+
+
+def final_response(state):
+    return {
+        "answer": state["answer"],
+        "sources": state["sources"],
+        "answer_valid": state.get("answer_valid", False),
+        "evidence_reason": state.get("evidence_reason", "")
     }

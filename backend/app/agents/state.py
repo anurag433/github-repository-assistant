@@ -13,5 +13,6 @@ class RAGState(TypedDict):
     evidence_reason: str
 
     answer: str
+    answer_valid: bool
 
     sources: list

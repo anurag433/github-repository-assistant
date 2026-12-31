@@ -1,12 +1,13 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from app.github.repository_loader import load_repository
+from app.github.repository_loader import load_repository, get_repository_details
 from app.rag.chunking import chunk_repository
 from app.rag.embeddings import generate_embeddings, generate_embedding
 from app.rag.vector_store import store_chunks, search_chunks
 from app.rag.prompt import build_prompt
 from app.rag.llm import generate_response
+from app.agents.workflow import build_rag_workflow
 
 app = FastAPI(title="GitHub Repository Assistant")
 
@@ -18,11 +19,9 @@ class SearchRequest(BaseModel):
     commit_sha: str
     question: str
     top_k: int = 5
-class AskRequest(BaseModel):
-    repository: str
-    commit_sha: str
+class AskRepositoryRequest(BaseModel):
+    repo_url: str
     question: str
-    top_k: int = 5
 
 @app.get("/")
 def home():
@@ -127,47 +126,30 @@ def search_repository(request: SearchRequest):
         "results": results
     }
 
+rag_workflow = build_rag_workflow()
+
 @app.post("/ask-repository")
-def ask_repository(request: AskRequest):
+def ask_repository(request: AskRepositoryRequest):
 
-    query_embedding = generate_embedding(request.question)
-    namespace = (
-        f"{request.repository.replace('/', '-')}-"
-        f"{request.commit_sha[:12]}"
+    repository_details = get_repository_details(
+        str(request.repo_url)
     )
-    retrieved_chunks = search_chunks(
-        query_embedding=query_embedding,
-        namespace=namespace,
-        top_k=request.top_k
-    )
-    if not retrieved_chunks:
-        return {
-            "question": request.question,
-            "repository": request.repository,
-            "answer": (
-                "I could not find relevant information "
-                "in the indexed repository."
-            ),
-            "sources": []
-        }
-
-    prompt = build_prompt(
-        question=request.question,
-        retrieved_chunks=retrieved_chunks
-    )
-
-    answer = generate_response(prompt)
-    sources = []
-
-    for chunk in retrieved_chunks:
-        sources.append({
-            "file_path": chunk["file_path"],
-            "chunk_index": chunk["chunk_index"],
-            "score": chunk["score"]
-        })
-    return {
+    initial_state = {
         "question": request.question,
-        "repository": request.repository,
-        "answer": answer,
-        "sources": sources
+        "repository": repository_details["repository"],
+        "commit_sha": repository_details["commit_sha"],
+        "top_k": 5,
+        "retrieved_chunks": [],
+        "has_evidence": False,
+        "evidence_reason": "",
+        "answer": "",
+        "sources": [],
+        "answer_valid": False
+    }
+    result = rag_workflow.invoke(initial_state)
+    return {
+        "answer": result["answer"],
+        "sources": result["sources"],
+        "answer_valid": result["answer_valid"],
+        "evidence_reason": result["evidence_reason"]
     }
