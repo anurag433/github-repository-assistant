@@ -21,6 +21,23 @@ def get_pinecone_client():
 
     return Pinecone(api_key=api_key)
 
+
+def is_repository_indexed(repository, commit_sha):
+    index = get_pinecone_index()
+
+    namespace = (
+        f"{repository.replace('/', '-')}-"
+        f"{commit_sha[:12]}"
+    )
+
+    stats = index.describe_index_stats()
+    namespace_stats = stats.namespaces.get(namespace)
+
+    if namespace_stats and namespace_stats.vector_count > 0:
+        return True
+
+    return False
+
 def create_index():
 
     pc = get_pinecone_client()
